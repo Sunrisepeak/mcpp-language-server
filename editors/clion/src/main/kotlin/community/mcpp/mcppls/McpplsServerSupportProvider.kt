@@ -5,6 +5,7 @@ import com.intellij.execution.configurations.GeneralCommandLine
 import com.intellij.notification.NotificationGroupManager
 import com.intellij.notification.NotificationType
 import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.editor.colors.TextAttributesKey
 import com.intellij.openapi.editor.event.EditorFactoryEvent
 import com.intellij.openapi.editor.event.EditorFactoryListener
 import com.intellij.openapi.fileEditor.FileDocumentManager
@@ -19,6 +20,8 @@ import com.intellij.platform.lsp.api.LspServerSupportProvider
 import com.intellij.platform.lsp.api.ProjectWideLspServerDescriptor
 import com.intellij.platform.lsp.api.customization.LspCompletionCustomizer
 import com.intellij.platform.lsp.api.customization.LspCustomization
+import com.intellij.platform.lsp.api.customization.LspSemanticTokensSupport
+import com.intellij.psi.PsiFile
 import org.eclipse.lsp4j.ClientCapabilities
 
 // Starts `mcppls serve` for C and C++ files. Everything else — finding the build, preparing the
@@ -115,5 +118,19 @@ private class McpplsServerDescriptor(project: Project) :
     // mcppls's completion items carry a mark, which "mcppls only" keeps (McpplsOnlyCompletion).
     override val lspCustomization: LspCustomization = object : LspCustomization() {
         override val completionCustomizer: LspCompletionCustomizer = McpplsCompletionSupport()
+        override val semanticTokensCustomizer = object : LspSemanticTokensSupport() {
+            // 平台默认只为纯文本和 TextMate 文件请求语义标记，这里启用插件负责的 C++ 文件
+            override fun shouldAskServerForSemanticTokens(psiFile: PsiFile): Boolean =
+                psiFile.virtualFile?.let { OneEngine.answers(psiFile.project, it) } == true
+
+            // 使用 CLion 的 C++ 配色项，让类型别名和结构体也能按当前主题着色
+            override fun getTextAttributesKey(tokenType: String, modifiers: List<String>): TextAttributesKey? =
+                when (tokenType) {
+                    "class" -> TextAttributesKey.find("OC.CLASS_REFERENCE")
+                    "struct" -> TextAttributesKey.find("OC.STRUCT_LIKE")
+                    "type" -> TextAttributesKey.find("OC.TYPEDEF")
+                    else -> super.getTextAttributesKey(tokenType, modifiers)
+                }
+        }
     }
 }

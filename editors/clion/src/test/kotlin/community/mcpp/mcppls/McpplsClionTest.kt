@@ -267,6 +267,24 @@ class McpplsClionTest : UsefulTestCase() {
         assertTrue("through a decorator", keeps(LookupElementDecorator.withInsertHandler(marked) { _, _ -> }))
     }
 
+    // 检查类型在参数列表中的实际着色，覆盖原生 C++ 文件的语义标记请求
+    fun testTypeReferencesUseCppColors() {
+        open("mcpp")
+        fixture.openFileInEditor(file("src/types.cpp"))
+        val text = fixture.editor.document.text
+        val resolver = text.lastIndexOf("Resolver")
+        val endpoint = text.lastIndexOf("Endpoint")
+        val packet = text.lastIndexOf("Packet")
+        // clangd 也会用 class 标记 C++ 结构体
+        val recordColors = setOf("OC.STRUCT_LIKE", "OC.CLASS_REFERENCE")
+        waitFor("C++ colors on class, struct and type alias references", 120) {
+            val colors = highlights()
+            colors.any { it.startOffset == resolver && it.forcedTextAttributesKey?.externalName == "OC.CLASS_REFERENCE" } &&
+                colors.any { it.startOffset == endpoint && it.forcedTextAttributesKey?.externalName in recordColors } &&
+                colors.any { it.startOffset == packet && it.forcedTextAttributesKey?.externalName == "OC.TYPEDEF" }
+        }
+    }
+
     fun testMcppProjectIsMcpplss() {
         open("mcpp")
         fixture.openFileInEditor(file("src/broken.cpp"))
