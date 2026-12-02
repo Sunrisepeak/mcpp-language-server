@@ -294,8 +294,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Linux and Windows split their fixtures in two parts that run side by side, balanced on
-          # measured times; each fixture still runs its three rounds in a row on one machine.
+          # Every host splits its fixtures in two parts that run side by side; each fixture still
+          # runs its three rounds in a row on one machine. A part keeps the small fixtures together
+          # and hands the long ones (verify-changes, the all-cppm import) their own job, so one
+          # slow round no longer costs the whole platform's job -- the macOS runner is the one
+          # under capacity pressure (release 2026-12-02, run 46840797735).
           - platform: linux-x64
             part: 1 of 2
             os: ubuntu-24.04
@@ -307,9 +310,15 @@ jobs:
             exe: ''
             fixtures: verify-changes mcpp-all-cppm mcpp-watch@polling mcpp-emit-hang mcpp-emit-watch
           - platform: darwin-arm64
+            part: 1 of 2
             os: macos-15
             exe: ''
-            fixtures: inferred module-faults verify-changes multi-root mcpp-llvm mcpp-split mcpp-all-cppm mcpp-watch mcpp-target-selection mcpp-target-explicit mcpp-target-project mcpp-target-invalid mcpp-target-windows mcpp-producer-identity mcpp-target-race mcpp-target-live mcpp-target-mismatch mcpp-target-mismatch-cold mcpp-target-build-tool-off mcpp-target-provider-excluded mcpp-target-discovery-off mcpp-target-auto-fallback mcpp-producer-file-identity mcpp-producer-relative-path mcpp-polling-watch-inputs@polling mcpp-target-fallback-mismatch mcpp-target-fallback-preserve
+            fixtures: inferred module-faults multi-root mcpp-llvm mcpp-split mcpp-watch mcpp-target-selection mcpp-target-explicit mcpp-target-project mcpp-target-invalid mcpp-target-windows mcpp-producer-identity mcpp-target-race mcpp-target-live mcpp-target-mismatch mcpp-target-mismatch-cold mcpp-target-build-tool-off mcpp-target-provider-excluded mcpp-target-discovery-off mcpp-target-auto-fallback mcpp-producer-file-identity mcpp-producer-relative-path mcpp-polling-watch-inputs@polling mcpp-target-fallback-mismatch mcpp-target-fallback-preserve
+          - platform: darwin-arm64
+            part: 2 of 2
+            os: macos-15
+            exe: ''
+            fixtures: verify-changes mcpp-all-cppm
           - platform: win32-x64
             part: 1 of 2
             os: windows-2022

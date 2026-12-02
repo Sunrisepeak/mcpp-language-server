@@ -182,6 +182,7 @@ class PackagedPluginTest {
         var modulesPhasePassed = false
         var cmakePhasePassed = false
         var strictIdeRun = false
+        var failure = ""
         try {
             for (kind in listOf("modules", "cmake")) {
                 projectKind = if (kind == "modules") ProjectKind.MODULES else ProjectKind.CMAKE
@@ -242,7 +243,13 @@ class PackagedPluginTest {
                             // A normal click closes the SDK's introductory trial tooltip on the EDT.
                             // Leaving it open hits a platform-only off-EDT balloon disposal at project close.
                             val close = ui.x("//div[@visible_text='Close' and contains(@javaclass,'ActionLink')]")
-                            if (close.present()) close.click()
+                            if (close.present()) {
+                                close.click()
+                                // The click races the tip's own animation: wait until it is really
+                                // gone, so a project close that follows cannot catch it standing.
+                                val gone = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+                                while (close.present() && System.nanoTime() < gone) Thread.sleep(100)
+                            }
                         }
                         stage = Stage.INITIAL_EDITOR
                         openEditor(requireNotNull(vfs.refreshAndFindFileByPath(fixture.resolve(if (kind == "cmake") "src/main.cpp" else "src/broken.cpp").toString())))
@@ -361,10 +368,18 @@ class PackagedPluginTest {
             strictIdeRun = true
             stage = Stage.COMPLETE
             passed()
+        } catch (t: Throwable) {
+            // The one line a flaky stage needs to be told apart from a regression, without logs or
+            // paths: the assertion's own first line, with the run's directories redacted.
+            val message = t.message?.lineSequence()?.firstOrNull().orEmpty()
+            failure = listOfNotNull(t::class.simpleName, message.ifEmpty { null }).joinToString(": ")
+                .replace(output.toString(), "<output>")
+                .replace("\\", "\\\\").replace("\"", "\\\"")
+            throw t
         } finally {
             // Failure reports retain actual public versions and completed phases, never logs or paths.
             val passedJson = passedChecks.joinToString(prefix = "[", postfix = "]") { "\"$it\"" }
-            Files.writeString(output.resolve("result.json"), """{"ideVersion":"$version","ideBuild":"$actualBuild","pluginZipSha256":"$zipSha","pluginVersion":"$pluginVersion","serverVersion":"$serverVersion","serverCarrier":"$serverCarrier","stage":"${stage.name}","projectKind":"${projectKind.name}","passedChecks":$passedJson,"strictIdeRun":$strictIdeRun,"modulesPhasePassed":$modulesPhasePassed,"cmakePhasePassed":$cmakePhasePassed,"verifiedModuleChecks":${if (modulesPhasePassed) "[\"startup\",\"carriedPayload\",\"diagnostic\",\"cxxTypeDiagnostic\",\"moduleCompletion\",\"completionInsertion\",\"navigation\",\"projectCloseCleanup\"]" else "[]"}}""" + "\n")
+            Files.writeString(output.resolve("result.json"), """{"ideVersion":"$version","ideBuild":"$actualBuild","pluginZipSha256":"$zipSha","pluginVersion":"$pluginVersion","serverVersion":"$serverVersion","serverCarrier":"$serverCarrier","stage":"${stage.name}","projectKind":"${projectKind.name}","failure":"$failure","passedChecks":$passedJson,"strictIdeRun":$strictIdeRun,"modulesPhasePassed":$modulesPhasePassed,"cmakePhasePassed":$cmakePhasePassed,"verifiedModuleChecks":${if (modulesPhasePassed) "[\"startup\",\"carriedPayload\",\"diagnostic\",\"cxxTypeDiagnostic\",\"moduleCompletion\",\"completionInsertion\",\"navigation\",\"projectCloseCleanup\"]" else "[]"}""" + "\n")
         }
     }
 }
