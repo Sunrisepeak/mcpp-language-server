@@ -2290,7 +2290,8 @@ jobs:
           retention-days: 7
 
   # THE ONE CHECK A BRANCH REQUIRES. The jobs a change does not reach are skipped, so no job of them can be
-  # required; this one is, and it fails when any job that ran failed or was cancelled.
+  # required; this one is, and it fails when any job that ran failed, was cancelled, or was left abandoned by
+  # an earlier attempt -- which rerunning failed jobs does not bring back: rerun the whole run for those.
   ci:
     name: ci
     if: always()
@@ -2306,6 +2307,12 @@ jobs:
         run: |
           set -euo pipefail
           echo "$RESULTS"
-          if echo "$RESULTS" | grep -Eq '"(failure|cancelled)"'; then
-            echo "::error::a job this change reaches failed or was cancelled"; exit 1
+          if echo "$RESULTS" | grep -Eq '"failure"'; then
+            echo "::error::a job this change reaches failed"; exit 1
+          fi
+          if echo "$RESULTS" | grep -Eq '"cancelled"'; then
+            echo "::error::a job was cancelled: a failure cancelled it, or the run lost its runner"; exit 1
+          fi
+          if echo "$RESULTS" | grep -Eq '"abandoned"'; then
+            echo "::error::an earlier attempt left cancelled jobs behind, and rerunning failed jobs does not rerun those: rerun the whole run, and this gate judges it from scratch"; exit 1
           fi
