@@ -10,6 +10,19 @@ Versions are three-part semantic versions, `X.Y.Z`: `X.Y` is the series of the s
 `zed`, `claude-code`).
 
 
+## [clion 0.25.1] — 2026-12-02
+
+### Fixed
+
+- **Class names, struct names and type aliases showed as plain identifiers in CLion's C++ files**
+  ([#105](https://github.com/Sunrisepeak/mcpp-language-server/issues/105)). The platform asks a language server
+  for semantic tokens in plain-text and TextMate files only, so the C++ files mcppls answers got none, and the
+  platform's own mapping paints the generic `type` and `struct` tokens as ordinary identifiers anyway. The plugin
+  now asks for the tokens in every file mcppls answers (OneEngine) and maps `class`, `struct` and `type` to CLion's
+  C++ colors (`OC.CLASS_REFERENCE`, `OC.STRUCT_LIKE`, `OC.TYPEDEF`): a class imported from another module, a
+  struct and a `using` alias take the theme's class and typedef colors, with both engines and in "mcppls only"
+  alike ([#106](https://github.com/Sunrisepeak/mcpp-language-server/pull/106)).
+
 ## [0.25.0] — 2026-11-26
 
 A new series, because the server changed: its payload carries a new engine (mcppls-clangd 0.0.24,
