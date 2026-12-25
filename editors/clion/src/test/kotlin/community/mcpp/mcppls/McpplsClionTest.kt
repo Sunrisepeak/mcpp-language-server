@@ -76,11 +76,11 @@ class McpplsClionTest : UsefulTestCase() {
         }
     }
 
-    private fun open(kind: String) {
+    private fun open(kind: String, subdirectory: String = "") {
         // The fixture builder makes the project in a directory named after it, inside the one it is given.
         val parent = Files.createTempDirectory("mcppls-clion")
         projectDir = parent.resolve(kind)
-        File(System.getProperty("mcppls.fixtures"), kind).copyRecursively(projectDir.toFile())
+        File(System.getProperty("mcppls.fixtures"), kind).copyRecursively(projectDir.resolve(subdirectory).toFile())
         val builder = IdeaTestFixtureFactory.getFixtureFactory().createFixtureBuilder(kind, parent, true)
         builder.addModule(EmptyModuleFixtureBuilder::class.java).addContentRoot(projectDir.toString())
         fixture = IdeaTestFixtureFactory.getFixtureFactory()
@@ -283,6 +283,26 @@ class McpplsClionTest : UsefulTestCase() {
                 colors.any { it.startOffset == endpoint && it.forcedTextAttributesKey?.externalName in recordColors } &&
                 colors.any { it.startOffset == packet && it.forcedTextAttributesKey?.externalName == "OC.TYPEDEF" }
         }
+    }
+
+    fun testOpeningTheRepositoryFindsThePackageThatProvidesTheModule() {
+        open("mcpp", "apps/greeting")
+        fixture.openFileInEditor(file("apps/greeting/src/scratch.cpp"))
+        waitFor("a running mcppls", 60) { running() }
+        val descriptor = servers().single().descriptor
+        assertEquals(listOf(file("apps/greeting")), descriptor.roots.toList())
+        Files.writeString(projectDir.resolve("outside.cpp"), "")
+        assertFalse("the package does not answer for the rest of the repository", descriptor.isSupportedFile(file("outside.cpp")))
+        waitFor("completion from the nested package", 120) { "hello.greet" in mcpplsCompletions() }
+    }
+
+    fun testTheWorkspaceKeepsItsMembersWhenOpenedDirectlyOrFromAbove() {
+        open("mcpp", "tools/apps/greeting")
+        Files.writeString(projectDir.resolve("tools/mcpp.toml"), "[workspace]\nmembers = [\"apps/*\"]\n")
+        val workspace = file("tools/mcpp.toml").parent
+        val member = file("tools/apps/greeting/src/scratch.cpp")
+        assertEquals(setOf(workspace), serverRoots(setOf(file("")), member))
+        assertEquals(setOf(workspace), serverRoots(setOf(workspace), member))
     }
 
     fun testMcppProjectIsMcpplss() {

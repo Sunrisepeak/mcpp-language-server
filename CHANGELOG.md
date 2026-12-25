@@ -17,6 +17,9 @@ Versions are three-part semantic versions, `X.Y.Z`: `X.Y` is the series of the s
 - The MSVC command translator preserves system include directories supplied as
   `-isystem<directory>` or `-isystem <directory>`. Indexed dependency headers resolve
   in mcpp projects whose compiler is cl.exe (#110).
+- **Opening a repository in CLion could leave a nested mcpp package without module completion.**
+  If the repository has no build of its own, the plugin now starts mcppls at the package containing
+  the opened file. An enclosing mcpp workspace still owns its members.
 
 ## [clion 0.25.1] — 2026-12-02
 
