@@ -10,6 +10,14 @@ Versions are three-part semantic versions, `X.Y.Z`: `X.Y` is the series of the s
 `zed`, `claude-code`).
 
 
+## [0.26.0] — 2026-12-25
+
+### Fixed
+
+- The MSVC command translator preserves system include directories supplied as
+  `-isystem<directory>` or `-isystem <directory>`. Indexed dependency headers resolve
+  in mcpp projects whose compiler is cl.exe (#110).
+
 ## [clion 0.25.1] — 2026-12-02
 
 ### Fixed

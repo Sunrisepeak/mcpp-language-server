@@ -100,6 +100,11 @@ std::vector<std::string> translate_msvc(const MsvcInput& input) {
             if (auto directory = value("imsvc")) { out.emplace_back("-isystem"); out.push_back(*directory); }
             continue;
         }
+        // mcpp spells dependency paths as -isystem in the database even for cl.exe.
+        if (argument.starts_with("-isystem")) {
+            if (auto directory = value("isystem")) { out.emplace_back("-isystem"); out.push_back(*directory); }
+            continue;
+        }
         if (body.starts_with("std:c++")) {
             out.push_back(standard_of(body.substr(7)));
             standardGiven = true;

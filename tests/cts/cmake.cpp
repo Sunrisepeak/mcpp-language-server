@@ -25,6 +25,7 @@ Fixture compdb_i686_asm{"compdb-i686-asm", on{"linux-x64"}};
 Fixture compdb_lto_msvc{"compdb-lto-msvc", on{"linux-x64"}};
 Fixture compdb_midwrite{"compdb-midwrite", on{"linux-x64"}};
 Fixture compdb_mixed_standards{"compdb-mixed-standards", on{"linux-x64"}};
+Fixture compdb_msvc_isystem{"compdb-msvc-isystem", on{"win32-x64"}};
 Fixture compdb_rejected_command{"compdb-rejected-command", on{"linux-x64"}};
 Fixture mingw{"mingw", on{"linux-x64", "win32-x64"}};
 
