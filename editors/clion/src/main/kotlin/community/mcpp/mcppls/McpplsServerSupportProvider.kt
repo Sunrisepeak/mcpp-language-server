@@ -9,15 +9,17 @@ import com.intellij.openapi.editor.colors.TextAttributesKey
 import com.intellij.openapi.editor.event.EditorFactoryEvent
 import com.intellij.openapi.editor.event.EditorFactoryListener
 import com.intellij.openapi.fileEditor.FileDocumentManager
+import com.intellij.openapi.project.BaseProjectDirectories.Companion.getBaseDirectories
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Computable
 import com.intellij.openapi.util.Key
+import com.intellij.openapi.vfs.VfsUtilCore
 import com.intellij.openapi.vfs.VirtualFile
 import com.google.gson.JsonObject
 import com.intellij.platform.lsp.api.Lsp4jClient
+import com.intellij.platform.lsp.api.LspServerDescriptor
 import com.intellij.platform.lsp.api.LspServerNotificationsHandler
 import com.intellij.platform.lsp.api.LspServerSupportProvider
-import com.intellij.platform.lsp.api.ProjectWideLspServerDescriptor
 import com.intellij.platform.lsp.api.customization.LspCompletionCustomizer
 import com.intellij.platform.lsp.api.customization.LspCustomization
 import com.intellij.platform.lsp.api.customization.LspSemanticTokensSupport
@@ -50,7 +52,7 @@ internal class McpplsServerSupportProvider : LspServerSupportProvider {
     ) {
         if (!OneEngine.answers(project, file)) return
         when (val launch = resolveLaunch()) {
-            is Launch.Found -> serverStarter.ensureServerStarted(McpplsServerDescriptor(project))
+            is Launch.Found -> serverStarter.ensureServerStarted(McpplsServerDescriptor(project, file))
             is Launch.Refused -> tellOnce(project, launch.reason)
             Launch.Missing -> tellOnce(
                 project,
@@ -85,8 +87,25 @@ internal class McpplsEditorListener : EditorFactoryListener {
     }
 }
 
-private class McpplsServerDescriptor(project: Project) :
-    ProjectWideLspServerDescriptor(project, "mcppls") {
+// In a repository without a build of its own, the server's source walk stops at a package's
+// mcpp.toml. Start there. Look only along the opened file's path, from the outside in, so a
+// workspace still owns its members and an existing build keeps its project-wide roots.
+private val otherManifests = listOf("CMakeLists.txt", "xmake.lua", "meson.build", "compile_commands.json")
+
+internal fun serverRoots(bases: Set<VirtualFile>, file: VirtualFile): Set<VirtualFile> {
+    val base = bases.firstOrNull { VfsUtilCore.isAncestor(it, file, true) } ?: return bases
+    val path = generateSequence(file.parent) { if (it == base) null else it.parent }
+    for (directory in path.toList().asReversed()) {
+        if (directory.findChild("mcpp.toml")?.isDirectory == false) {
+            return if (directory == base) bases else setOf(directory)
+        }
+        if (otherManifests.any { directory.findChild(it)?.isDirectory == false }) return bases
+    }
+    return bases
+}
+
+private class McpplsServerDescriptor(project: Project, file: VirtualFile) :
+    LspServerDescriptor(project, "mcppls", *serverRoots(project.getBaseDirectories(), file).toTypedArray()) {
 
     // The server sends `cxxModules/status` to a client that declares it (S3 3); the plugin reads the semantic kit's
     // part of it (KitPrompt) and nothing else.
@@ -105,7 +124,9 @@ private class McpplsServerDescriptor(project: Project) :
 
     override fun createLsp4jClient(handler: LspServerNotificationsHandler): Lsp4jClient = McpplsLspClient(handler, project)
 
-    override fun isSupportedFile(file: VirtualFile) = file.extension?.lowercase() in CXX_EXTENSIONS
+    // CLion can ask a running descriptor about files outside its roots, including siblings of a package.
+    override fun isSupportedFile(file: VirtualFile) =
+        file.extension?.lowercase() in CXX_EXTENSIONS && (roots.isEmpty() || roots.any { VfsUtilCore.isAncestor(it, file, true) })
 
     // ServerLaunch says where: MCPPLS_SERVER, the payload this plugin carries, then PATH. fileOpened starts no
     // server unless one is found, so a refusal here is a payload that changed since.

@@ -10,6 +10,15 @@ Versions are three-part semantic versions, `X.Y.Z`: `X.Y` is the series of the s
 `zed`, `claude-code`).
 
 
+## [clion 0.25.2] — 2026-12-26
+
+### Fixed
+
+- **Opening a repository in CLion could leave a nested mcpp package without module completion.**
+  If the repository has no build of its own, the plugin now starts mcppls at the package containing
+  the opened file. An enclosing mcpp workspace still owns its members.
+
+
 ## [clion 0.25.1] — 2026-12-02
 
 ### Fixed
