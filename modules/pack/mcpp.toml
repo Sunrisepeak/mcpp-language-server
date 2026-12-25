@@ -20,6 +20,12 @@ nlohmann.json.workspace = true
 mcppls-base = { path = "../base" }
 mcppls-toolrun = { path = "../toolrun" }
 
+# On macOS with OpenKAL musl, zstd 1.5.7's dictionary trainer picks Apple's qsort_r
+# argument order, but the C library provides the GNU order. libarchive uses the codec
+# only. Embed it here so mcpp can leave the trainer out on just this target.
+[target.'cfg(all(os = "macos", env = "musl"))'.dependencies]
+compat.zstd = { workspace = true, embed = true, exclude = ["*/lib/dictBuilder/*.c"] }
+
 [dev-dependencies]
 mcpplibs.mtest.workspace = true
 

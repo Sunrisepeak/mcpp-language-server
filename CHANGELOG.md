@@ -20,6 +20,8 @@ Versions are three-part semantic versions, `X.Y.Z`: `X.Y` is the series of the s
 - **Opening a repository in CLion could leave a nested mcpp package without module completion.**
   If the repository has no build of its own, the plugin now starts mcppls at the package containing
   the opened file. An enclosing mcpp workspace still owns its members.
+- The macOS musl build of the packaging tools uses zstd's codec without the dictionary trainer,
+  whose Apple `qsort_r` call is incompatible with musl.
 
 ## [clion 0.25.1] — 2026-12-02
 
