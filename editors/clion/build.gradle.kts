@@ -1,5 +1,5 @@
 // The CLion plugin: registers mcppls as a language server for C and C++ through the IntelliJ
-// platform's LSP API. That API is available in the paid IDEs, which CLion is.
+// platform's LSP API bundled with CLion.
 //
 // Build it with `mcpp run --features clion mcppls-devtools -- extension --editor clion`, which runs
 // `gradle buildPlugin` here. Gradle and the JDK it runs on come from `xim:gradle`; the JDK Kotlin

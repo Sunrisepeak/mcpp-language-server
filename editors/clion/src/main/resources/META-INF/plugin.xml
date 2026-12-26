@@ -35,16 +35,27 @@
         <completion.contributor language="any" order="first" id="McpplsOnlyCompletion"
                                 implementationClass="community.mcpp.mcppls.McpplsOnlyCompletion"/>
         <editorFactoryListener implementation="community.mcpp.mcppls.McpplsEditorListener"/>
+        <editorFactoryListener implementation="community.mcpp.mcppls.DefinitionEditors"/>
+        <intentionAction>
+            <className>community.mcpp.mcppls.DefinitionIntention</className>
+            <category>mcppls</category>
+            <skipBeforeAfter>true</skipBeforeAfter>
+        </intentionAction>
         <notificationGroup id="mcppls" displayType="BALLOON"/>
         <notificationGroup id="mcppls.kits" displayType="BALLOON"/>
     </extensions>
 
     <actions>
+        <action id="community.mcpp.mcppls.Definition" class="community.mcpp.mcppls.DefinitionAction"
+                text="Go to Definition (mcppls)" description="Follow an import or a module interface declaration">
+            <add-to-group group-id="EditorPopupMenu" anchor="first"/>
+            <add-to-group group-id="GoToMenu" anchor="last"/>
+        </action>
         <group id="community.mcpp.mcppls.Tools" text="mcppls" popup="true">
             <add-to-group group-id="ToolsMenu" anchor="last"/>
             <action id="community.mcpp.mcppls.UseMcpplsOnly" class="community.mcpp.mcppls.UseMcpplsOnlyAction"
                     text="Use mcppls Only in This Project"
-                    description="CLion's own C/C++ engine stops answering the files mcppls answers in this project"/>
+                    description="Use mcppls completions and live templates. Nova retains native inspections"/>
             <action id="community.mcpp.mcppls.RestoreClionEngine" class="community.mcpp.mcppls.RestoreClionEngineAction"
                     text="Restore CLion's Engine in This Project"
                     description="CLion's own C/C++ engine answers the files mcppls answers again, as before"/>

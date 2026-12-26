@@ -16,12 +16,10 @@ import com.intellij.psi.PsiManager
 
 // One engine per file (design 2026-10-29 §3). The files mcppls answers may be analysed by CLion's own C/C++ engine
 // too -- Nova analyses a folder no build system configures, with the default compiler -- so their problems and
-// completions come twice. With the user's answer, CLion's engine stops answering them:
+// completions can come twice. With the user's answer the plugin limits the overlap:
 //
-//   - the file's highlighting level is Syntax (FileHighlightingSetting.SKIP_INSPECTION, the inspection widget's
-//     level). Nova's frontend passes the level to its backend, which then reports syntax errors only; the platform's
-//     inspections and external tools stop; syntax colouring, line markers and mcppls's diagnostics stay (the LSP
-//     highlighting pass does not depend on the level);
+//   - Classic can lower the file's highlighting level to Syntax. Nova persists a lowered level as a
+//     backend inspection exclusion, so on Nova the choice affects only completion.
 //   - completion keeps mcppls's items and live templates (McpplsOnlyCompletion).
 //
 // Nothing is changed without an answer to the question below or an action the user ran, and every lowered level is
@@ -57,20 +55,23 @@ internal object OneEngine {
         } else {
             settings.engines = engines
         }
-        settingsChanged(project)
+        settingsChanged(project, restoreExclusions = engines == Engines.BOTH)
     }
 
     // After any change of the answer (the question, an action, the settings page).
-    fun settingsChanged(project: Project) = onEdt(project) {
+    fun settingsChanged(project: Project, restoreExclusions: Boolean = false) = onEdt(project) {
         if (McpplsProjectSettings.of(project).effective == Engines.MCPPLS_ONLY) {
             FileEditorManager.getInstance(project).openFiles.filter { answers(project, it) }.forEach { lower(project, it) }
         } else {
-            restore(project)
+            restore(project, restoreExclusions)
         }
     }
 
     private fun lower(project: Project, file: VirtualFile) {
         val psi = PsiManager.getInstance(project).findFile(file) ?: return
+        // Nova maps Syntax to ExplicitlyExcluded and can report None on reopening the file.
+        // That loses semantic highlighting, inspections and quick fixes across restarts.
+        if (psi.language.id == "C++") return
         val levels = HighlightingSettingsPerFile.getInstance(project)
         // A level the user already set lower (None, or Syntax) is theirs and stays.
         if (!levels.shouldInspect(psi)) return
@@ -80,7 +81,7 @@ internal object OneEngine {
 
     // Every level mcppls lowered goes back to what it was, unless it is no longer the one mcppls set. What is
     // remembered is let go first, so it never outlives the restoring, whatever a level's change sets off.
-    private fun restore(project: Project) {
+    private fun restore(project: Project, restoreExclusions: Boolean) {
         val lowered = McpplsProjectSettings.of(project).lowered
         val levels = HighlightingSettingsPerFile.getInstance(project)
         val remembered = lowered.toMap()
@@ -88,7 +89,12 @@ internal object OneEngine {
         for ((url, before) in remembered) {
             val psi = VirtualFileManager.getInstance().findFileByUrl(url)?.let { PsiManager.getInstance(project).findFile(it) }
             val previous = FileHighlightingSetting.entries.firstOrNull { it.name == before }
-            if (psi != null && previous != null && levels.getHighlightingSettingForRoot(psi) == FileHighlightingSetting.SKIP_INSPECTION) {
+            if (psi == null || previous == null) continue
+            val current = levels.getHighlightingSettingForRoot(psi)
+            // Only the explicit restore action can reclaim a Nova exclusion previously recorded by
+            // this plugin. A file the user excluded before enabling mcppls has no such entry.
+            val excluded = restoreExclusions && psi.language.id == "C++" && current == FileHighlightingSetting.SKIP_HIGHLIGHTING
+            if (current == FileHighlightingSetting.SKIP_INSPECTION || excluded) {
                 levels.setHighlightingSettingForRoot(psi, previous)
             }
         }
@@ -100,8 +106,8 @@ internal object OneEngine {
         NotificationGroupManager.getInstance().getNotificationGroup("mcppls")
             .createNotification(
                 "mcppls",
-                "CLion's own C/C++ engine also analyses the files mcppls answers in this project, so problems and " +
-                    "completions come twice. Let mcppls answer them alone? Settings | Tools | mcppls changes this later.",
+                "Both engines can offer completions for C++ files. Use only mcppls completions? " +
+                    "Nova keeps its inspections. Classic switches to syntax checks. Change this in Settings | Tools | mcppls.",
                 NotificationType.INFORMATION,
             )
             .addAction(NotificationAction.createSimpleExpiring("Use mcppls only in this project") { choose(project, Engines.MCPPLS_ONLY) })

@@ -14,6 +14,12 @@ Versions are three-part semantic versions, `X.Y.Z`: `X.Y` is the series of the s
 
 ### Fixed
 
+- **CLion follows named module imports and interface declarations to their definitions.** The
+  editor uses the Go to Declaration shortcuts and offers Go to Definition (mcppls) from the
+  editor menu and context actions. The server resolves overloads across module units.
+- **CLion Nova retains native inspections when mcppls supplies completions.** The plugin no longer
+  lowers C++ files to Syntax on Nova, where reopening them could disable highlighting altogether.
+  The restore action recovers previously recorded levels for affected files.
 - The MSVC command translator preserves system include directories supplied as
   `-isystem<directory>` or `-isystem <directory>`. Indexed dependency headers resolve
   in mcpp projects whose compiler is cl.exe (#110).
