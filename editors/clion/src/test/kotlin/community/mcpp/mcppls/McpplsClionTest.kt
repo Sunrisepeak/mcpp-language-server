@@ -30,6 +30,8 @@ import com.intellij.testFramework.fixtures.IdeaTestFixtureFactory
 import com.intellij.testFramework.fixtures.impl.CodeInsightTestFixtureImpl
 import com.intellij.testFramework.fixtures.impl.TempDirTestFixtureImpl
 import com.jetbrains.cidr.project.workspace.CidrWorkspaceManager
+import java.awt.event.InputEvent
+import java.awt.event.MouseEvent
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
@@ -419,6 +421,9 @@ class McpplsClionTest : UsefulTestCase() {
     }
 
     fun testModuleDefinitionFromAnImportAndTwoOverloads() {
+        // Mouse dispatch installs the application's hover listener. Initialize it
+        // before the project fixture takes its snapshot of editor listeners.
+        com.intellij.openapi.editor.EditorMouseHoverPopupManager.getInstance()
         open("mcpp")
         val source = projectDir.resolve("src")
         Files.writeString(source.resolve("math.cppm"), "export module hello.math;\nexport int twice(int i);\nexport int twice();\n")
@@ -458,9 +463,36 @@ class McpplsClionTest : UsefulTestCase() {
         val text = fixture.editor.document.text
         checkTarget(text.indexOf("twice("), "math.cpp", 2)
         checkTarget(text.lastIndexOf("twice("), "math.cpp", 1)
+        checkDefinitionClick(text.lastIndexOf("twice("))
         assertNull(definitionColumn("// import hello.math;", 13, false))
         assertNull(definitionColumn("int twice();", 6, false))
         assertEquals(14, definitionColumn("export import hello.math;", 22, true))
+    }
+
+    // Dispatch through the installed editor binding. A press must leave the caret and editor
+    // in place until the release, or CLion can run Go to Declaration in the destination.
+    private fun checkDefinitionClick(offset: Int) {
+        val editor = fixture.editor
+        val manager = com.intellij.openapi.fileEditor.FileEditorManager.getInstance(project)
+        val shortcut = com.intellij.openapi.keymap.KeymapUtil
+            .getActiveKeymapShortcuts(com.intellij.openapi.actionSystem.IdeActions.ACTION_GOTO_DECLARATION)
+            .shortcuts.filterIsInstance<com.intellij.openapi.actionSystem.MouseShortcut>().first { it.button == MouseEvent.BUTTON1 }
+        fun send(id: Int) {
+            val xy = editor.offsetToXY(offset)
+            val modifiers = shortcut.modifiers or (if (id == MouseEvent.MOUSE_PRESSED) InputEvent.BUTTON1_DOWN_MASK else 0)
+            val click = MouseEvent(editor.contentComponent, id, System.currentTimeMillis(), modifiers,
+                xy.x + 1, xy.y + 1, xy.x + 1, xy.y + 1, 1, false, shortcut.button)
+            editor.contentComponent.dispatchEvent(click)
+            assertTrue("the editor handled the module click", click.isConsumed)
+        }
+        editor.caretModel.moveToOffset(0)
+        send(MouseEvent.MOUSE_PRESSED)
+        assertEquals(0, editor.caretModel.offset)
+        assertEquals("math.cppm", manager.selectedFiles.single().name)
+        send(MouseEvent.MOUSE_RELEASED)
+        waitFor("one click opens the selected overload", 15) {
+            manager.selectedFiles.singleOrNull()?.name == "math.cpp" && manager.selectedTextEditor?.caretModel?.logicalPosition?.line == 1
+        }
     }
 
     fun testMcpplsOnlyPreservesNovaInspectionsAndRestoresClassic() {

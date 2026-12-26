@@ -1,6 +1,7 @@
 package community.mcpp.mcppls
 
 import com.intellij.codeInsight.intention.IntentionAction
+import com.intellij.ide.IdeEventQueue
 import com.intellij.openapi.actionSystem.*
 import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.application.ReadAction
@@ -58,7 +59,7 @@ private fun site(editor: Editor, offset: Int): Site? {
         offset - start, file.extension?.lowercase() in interfaces) ?: return null
     if (!OneEngine.answers(project, file)) return null
     val server = LspServerManager.getInstance(project).getServersForProvider(McpplsServerSupportProvider::class.java)
-        .singleOrNull { it.state == LspServerState.Running && it.descriptor.isSupportedFile(file) } ?: return null
+        .singleOrNull { it.state == LspServerState.Running && ServerDescriptor.of(it).isSupportedFile(file) } ?: return null
     return Site(server, file, Position(line, column))
 }
 
@@ -66,7 +67,7 @@ private fun site(editor: Editor, offset: Int): Site? {
 // the identifier, whereas targetRange may start at the documentation preceding it.
 internal fun definitionAt(editor: Editor, offset: Int): Destination? {
     val (server, source, position) = site(editor, offset) ?: return null
-    val descriptor = server.descriptor
+    val descriptor = ServerDescriptor.of(server)
     val params = DefinitionParams(TextDocumentIdentifier(descriptor.getFileUri(source)), position)
     val response = serverRequest(server, "textDocument/definition", 4000) { it.textDocumentService.definition(params) } ?: return null
     val (uri, start) = if (response.isLeft) {
@@ -127,25 +128,34 @@ internal class DefinitionEditors : EditorFactoryListener {
     private val keyboard = ShortcutSet { shortcuts().filter { it.isKeyboard }.toTypedArray() }
     private inner class Binding : EditorMouseListener {
         val action = DefinitionAction()
-        private var navigating = false
+        private var pressed: Site? = null
+        private var button = 0
+        private var stamp = 0L
+
         override fun mousePressed(event: EditorMouseEvent) {
-            navigating = false
+            pressed = null
             val click = event.mouseEvent
             if (event.isConsumed || event.area != EditorMouseEventArea.EDITING_AREA ||
                 KeymapUtil.createMouseShortcut(click) !in shortcuts()) return
-            val editor = event.editor
-            val offset = event.offset
-            if (site(editor, offset) == null) return
-            navigating = true
+            pressed = site(event.editor, event.offset) ?: return
+            button = click.button
+            stamp = event.editor.document.modificationStamp
+            // CLion dispatches the release shortcut before notifying editor listeners. Leave
+            // the release itself intact and reserve just this gesture for the originating editor.
+            IdeEventQueue.getInstance().blockNextEvents(click, IdeEventQueue.BlockMode.ACTIONS)
             event.consume()
-            editor.caretModel.moveToOffset(offset)
-            jump(editor, offset)
         }
 
         override fun mouseReleased(event: EditorMouseEvent) {
-            // Some native navigation handlers run on release. Consume only the matching gesture.
-            if (navigating) event.consume()
-            navigating = false
+            val source = pressed ?: return
+            pressed = null
+            val editor = event.editor
+            if (event.isConsumed || event.mouseEvent.button != button || editor.isDisposed ||
+                event.area != EditorMouseEventArea.EDITING_AREA || editor.document.modificationStamp != stamp ||
+                source != site(editor, event.offset)) return
+            event.consume()
+            editor.caretModel.moveToOffset(event.offset)
+            jump(editor, event.offset)
         }
     }
 

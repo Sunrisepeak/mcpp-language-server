@@ -16,7 +16,8 @@ Versions are three-part semantic versions, `X.Y.Z`: `X.Y` is the series of the s
 
 - **CLion follows named module imports and interface declarations to their definitions.** The
   editor uses the Go to Declaration shortcuts and offers Go to Definition (mcppls) from the
-  editor menu and context actions. The server resolves overloads across module units.
+  editor menu and context actions. The server resolves overloads across module units. A
+  Ctrl+click completes once on mouse release, so Nova cannot immediately jump back.
 - **CLion Nova retains native inspections when mcppls supplies completions.** The plugin no longer
   lowers C++ files to Syntax on Nova, where reopening them could disable highlighting altogether.
   The restore action recovers previously recorded levels for affected files.
