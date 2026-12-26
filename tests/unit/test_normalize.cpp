@@ -215,6 +215,15 @@ UTest normalize_tests{"normalize", [] {
         expect(!contains(out, "c++-module"));
     };
 
+    "P7: mcpp system include directories retain their order and classification"_test = [] {
+        const std::vector<std::string> arguments { "cl.exe", "/Ilocal", "-isystemD:/deps/first include", "-isystem",
+            "D:/deps/second", "/external:ID:/deps/third", "/std:c++20", "-c", "D:/p/main.cpp" };
+        const auto out = n::translate_msvc(n::MsvcInput { arguments, "D:/p/main.cpp", "D:/p" });
+        const std::vector<std::string> search { "-Ilocal", "-isystem", "D:/deps/first include", "-isystem", "D:/deps/second",
+            "-isystem", "D:/deps/third", "-std=c++20" };
+        expect(!std::ranges::search(out, search).empty()) << std::format("{}", out);
+    };
+
     "P6: clang-cl passes GNU arguments through"_test = [] {
         const auto facts = msvc_facts(s::Family::clang_cl);
         const std::vector<std::string> arguments { "C:/LLVM/bin/clang-cl.exe", "/std:c++20", "/GR-", "/I", "C:/p/include", "/FIpch.h",

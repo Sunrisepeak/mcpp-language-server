@@ -6362,6 +6362,26 @@ int prepare_compdb_lto_msvc(const std::string& compiler) {
     return 0;
 }
 
+// mcpp 2026.12.20.1 emits -isystem<dir> in the database for cl.exe, even though the actual
+// compiler receives /external:I. Reproduce the database without passing its spelling to cl.
+int prepare_compdb_msvc_isystem() {
+    const auto cl = toolrun::find_program("cl");
+    if (!cl) {
+        say("compdb-msvc-isystem: cl is not on PATH");
+        return 1;
+    }
+    const auto root = base::current_directory();
+    const auto source = native(base::join_path(root, "src/main.cpp"));
+    const auto include = native(base::join_path(root, "system headers"));
+    const auto database = Json::array({ Json { { "directory", native(root) }, { "file", source },
+        { "arguments", Json::array({ *cl, "/std:c++20", "-isystem" + include, "-c", source }) } } });
+    if (auto written = os::fs::write(base::join_path(root, "compile_commands.json"), database.dump(2)); !written) {
+        say("compdb-msvc-isystem: {}", written.error().message());
+        return 1;
+    }
+    return 0;
+}
+
 // Fix plan F6: a compile_commands.json whose commands carry an option value the compiler rejects, the kind of
 // command #23's LTO one was: clangd's module scan fails on every unit, and the status says the command was rejected,
 // with the driver's own words, instead of leaving the user to find "Scanning modules dependencies ... failed" in a log.
@@ -6958,7 +6978,8 @@ int prepare(const std::string& kind, const std::string& argument) {
     if (kind == "xmake-stale-compdb") return prepare_marked_compdb(kind, argument.empty() ? std::string { "g++" } : argument, "-DSTALE_COMPDB", "-std=c++17");
     if (kind == "compdb-midwrite") return prepare_marked_compdb(kind, argument.empty() ? std::string { "clang++" } : argument, "-DVERSION_ONE", "-std=c++23");
     if (kind == "compdb-lto-msvc") return prepare_compdb_lto_msvc(argument);
-    say("prepare: unknown fixture kind {} (heavy-headers, large-module-file, s1-two-sets, payload-corrupt, producer-candidate, delayed-producer, failure-at-base, compdb-clang-cl-std, compdb-clangxx-msvc-std, generated-module-old-mcpp, clangd-cannot-load, compdb-lto-msvc, clangd-crash-context, clangd-crash-closure, clangd-exit-strike, clangd-trap, compdb-rejected-command, compdb-mixed-standards, compdb-i686-asm, compdb-clangxx-msvc-i686-windows-h, xmake-stale-compdb, compdb-midwrite)", kind);
+    if (kind == "compdb-msvc-isystem") return prepare_compdb_msvc_isystem();
+    say("prepare: unknown fixture kind {} (heavy-headers, large-module-file, s1-two-sets, payload-corrupt, producer-candidate, delayed-producer, failure-at-base, compdb-clang-cl-std, compdb-clangxx-msvc-std, generated-module-old-mcpp, clangd-cannot-load, compdb-lto-msvc, compdb-msvc-isystem, clangd-crash-context, clangd-crash-closure, clangd-exit-strike, clangd-trap, compdb-rejected-command, compdb-mixed-standards, compdb-i686-asm, compdb-clangxx-msvc-i686-windows-h, xmake-stale-compdb, compdb-midwrite)", kind);
     return 2;
 }
 

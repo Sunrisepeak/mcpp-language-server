@@ -10,6 +10,26 @@ Versions are three-part semantic versions, `X.Y.Z`: `X.Y` is the series of the s
 `zed`, `claude-code`).
 
 
+## [0.26.0] — 2026-12-25
+
+### Fixed
+
+- **CLion follows named module imports and interface declarations to their definitions.** The
+  editor uses the Go to Declaration shortcuts and offers Go to Definition (mcppls) from the
+  editor menu and context actions. The server resolves overloads across module units. A
+  Ctrl+click completes once on mouse release, so Nova cannot immediately jump back.
+- **CLion Nova retains native inspections when mcppls supplies completions.** The plugin no longer
+  lowers C++ files to Syntax on Nova, where reopening them could disable highlighting altogether.
+  The restore action recovers previously recorded levels for affected files.
+- The MSVC command translator preserves system include directories supplied as
+  `-isystem<directory>` or `-isystem <directory>`. Indexed dependency headers resolve
+  in mcpp projects whose compiler is cl.exe (#110).
+- **Opening a repository in CLion could leave a nested mcpp package without module completion.**
+  If the repository has no build of its own, the plugin now starts mcppls at the package containing
+  the opened file. An enclosing mcpp workspace still owns its members.
+- The macOS musl build of the packaging tools uses zstd's codec without the dictionary trainer,
+  whose Apple `qsort_r` call is incompatible with musl.
+
 ## [clion 0.25.1] — 2026-12-02
 
 ### Fixed

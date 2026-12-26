@@ -46,6 +46,7 @@ mcpp = ">=2026.11.9.1"
 # One version of each third-party package for every member, each named by its identity (namespace,
 # then name) and an exact release.
 [workspace.dependencies]
+compat.zstd               = "1.5.7"
 mcpplibs.cmdline          = "0.0.2"
 mcpplibs.tinyhttps        = "0.3.1"
 # libarchive and xxHash as C++ modules: their mwrap wrappers, whose implementations are
@@ -64,7 +65,7 @@ mcpplibs.mtest            = "0.6.3"
 
 [package]
 name        = "mcpp-language-server"
-version     = "0.25.0"
+version     = "0.26.0"
 description = "Compiler-agnostic C++ modules language server"
 license     = "Apache-2.0"
 authors     = ["Sunrisepeak"]

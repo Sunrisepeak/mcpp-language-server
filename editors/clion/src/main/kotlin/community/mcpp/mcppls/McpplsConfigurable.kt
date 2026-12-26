@@ -35,9 +35,9 @@ internal class McpplsConfigurable(private val project: Project) :
                     comboBox(listOf(null, Engines.MCPPLS_ONLY, Engines.BOTH), textOf("As every project"))
                         .bindItem({ here.engines }, { here.engines = it; here.asked = true })
                         .comment(
-                            "mcppls only: CLion's engine reports syntax errors alone in these files and offers no completion " +
-                                "there (the file's highlighting level is Syntax). Both: the two engines answer. Nothing is " +
-                                "changed until you choose.",
+                            "With mcppls only, completion keeps mcppls items and live templates. " +
+                                "Nova retains the file's inspection level. Classic switches to Syntax. " +
+                                "With both engines, CLion also offers completions.",
                         )
                 }
             }

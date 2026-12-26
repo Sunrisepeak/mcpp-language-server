@@ -1,11 +1,10 @@
 # CLion plugin
 
 C++20 named modules in CLion through mcpp-language-server: the plugin registers `mcppls` as a
-language server for C and C++ using the IntelliJ platform's LSP API, which the paid IDEs have.
+language server for C and C++ using CLion's IntelliJ Platform LSP API.
 
-It is deliberately small: its job is to start the server it carries, to stay out of the way of
-CLion's own engine on the projects CLion models, and, when the user says so, to keep CLion's engine
-out of the files mcppls answers. Everything else happens in the server.
+The plugin starts its bundled server, selects the project that owns each file and connects the
+server to CLion's navigation and completion actions. The server resolves C++ modules and symbols.
 
 ## Build
 
@@ -71,6 +70,14 @@ CI also installs the same packaged ZIP in stable CLion 2026.1.5.2 and 2026.2.4.1
 language features in each running IDE. The Plugin Verifier separately checks the declared oldest
 CLion and the build SDK.
 
+## Go to definition
+
+With mcppls running, use **Go to Declaration** (Ctrl+B or Ctrl+click on the default Windows
+keymap) on a named import such as `import hello.greet;` or on a function declaration in a
+module interface. **Go to Definition (mcppls)** is also in the editor context menu and the
+Alt+Enter actions. The server resolves the selected overload, even when its definition is in
+a separate implementation unit. If it has no unique destination, CLion handles the request.
+
 ## One engine per file
 
 CLion has its own C/C++ engine, and two engines answering the same file means two lists of
@@ -93,20 +100,18 @@ problems and completions would come twice. The first time a project has such a f
 once: **Use mcppls only in this project**, **Always use mcppls only** (every project without an
 answer of its own), or **Keep both**. Nothing is changed until it is answered (`OneEngine.kt`).
 
-"mcppls only" does two things in those files:
+"mcppls only" keeps mcppls's completions and live templates (`McpplsOnlyCompletion.kt`). On Nova
+the file keeps its inspection level, including semantic highlighting and quick fixes. Classic sets
+the level to **Syntax** until both engines are restored.
 
-- their highlighting level is **Syntax** (`FileHighlightingSetting.SKIP_INSPECTION`, the level of the
-  inspection widget in the editor's corner). CLion Nova's frontend passes a file's level to its
-  backend, which then reports syntax errors only; the platform's inspections and external tools stop.
-  Syntax colouring, gutter icons and mcppls's diagnostics stay: the LSP highlighting pass does not
-  depend on the level;
-- completion keeps mcppls's items and live templates (`McpplsOnlyCompletion.kt`), so CLion's engine's
-  items, and another plugin's, are left out.
+Earlier versions could leave a file excluded from inspections on Nova after a restart. **Tools |
+mcppls | Restore CLion's Engine in This Project** also restores recorded levels for those files.
+Files excluded before mcppls lowered any levels have no such record and keep their setting.
 
 Settings | Tools | mcppls changes the answer for every project and for this one; **Tools | mcppls**
 has *Use mcppls Only in This Project* and *Restore CLion's Engine in This Project*. Every level the
 plugin lowered is remembered with what it was before, and restoring puts that back, except in a file
-whose level was changed since. Another plugin that may run a language server for C and C++ — LSP4IJ,
+whose level was changed since (with the Nova recovery described above). Another plugin that may run a language server for C and C++ — LSP4IJ,
 the list is in `OneEngine.kt` — is named once per project with the way to turn its server off: a
 plugin cannot stop another plugin's server.
 
@@ -147,9 +152,10 @@ CLion 2026.2.3 with the IntelliJ Platform test framework and opens the projects 
 `src/test/fixtures/`: an mcpp package, where it asserts that the server is Running within a minute,
 that the wrong import gets mcppls's diagnostic, that `import hel` completes `hello.greet`, and that
 closing the project ends the process; and a CMake project, which gets no server by default and gets
-one, with the one question, when the setting is on; and in the mcpp project, that "mcppls only" sets
-the open files to Syntax with mcppls's diagnostic still there, and that restoring puts each level back
-unless the user changed it. What CLion's own engine answers for the same files is printed to the log.
+one, with the one question, when the setting is on. Tests follow a named import and two overloads
+to their definitions. They also check that "mcppls only" preserves inspections on Nova, lowers
+Classic to Syntax, and restores recorded levels. What CLion's own engine answers for the same files
+is printed to the log.
 `MCPPLS_PAYLOAD` names this machine's payload, so the sandbox holds this system's package with the
 payload inside it, and the plugin starts that payload's server as its `payload.json` says (the runner
 and the okb); the PATH the tests see has neither `mcppls` nor `mcpp`. CI runs `verifyPlugin` on every pull request and
@@ -197,7 +203,7 @@ so what "mcppls only" does to it is checked by hand once per release, in CLion 2
 1. Open an mcpp project (`mcpp new hello`), open `src/main.cpp`, add `import missing.module;`. Answer
    *Keep both*: the wrong import is reported by mcppls and by CLion, and typing `std::` lists items of
    both engines.
-2. Tools | mcppls | *Use mcppls Only in This Project*: the inspection widget shows Syntax, the import
-   is reported once (mcppls's message), and the `std::` list holds mcppls's items and live templates.
-3. Tools | mcppls | *Restore CLion's Engine in This Project*: the widget is back at All Problems and
-   both engines answer again.
+2. Tools | mcppls | *Use mcppls Only in This Project*: the inspection widget keeps its level and
+   the `std::` list holds mcppls's items and live templates. Both engines may report the import.
+   Reopen the project and verify that inspections and semantic highlighting still work.
+3. Tools | mcppls | *Restore CLion's Engine in This Project*: both engines offer completions again.

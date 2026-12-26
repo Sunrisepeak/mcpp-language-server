@@ -1,0 +1,34 @@
+{
+  "name": "compdb-msvc-isystem",
+  "description": "Issue #110. A cl.exe database entry names a dependency directory with the joined -isystem spelling emitted by mcpp. Only that directory contains the definition.",
+  "prepare-environment": "msvc",
+  "prepare": [
+    ["{conformance}", "prepare", "compdb-msvc-isystem"]
+  ],
+  "checks": [
+    {
+      "id": "S1",
+      "kind": "status",
+      "source": "compile-commands",
+      "profile-kind": "build-toolchain",
+      "profile-compiler": "msvc",
+      "state": "ready"
+    },
+    {
+      "id": "C1",
+      "kind": "diagnostics-empty",
+      "file": "src/main.cpp"
+    },
+    {
+      "id": "C2",
+      "kind": "definition",
+      "file": "src/main.cpp",
+      "at": [2, 21],
+      "expect": "system headers/answer.hpp"
+    },
+    {
+      "id": "W1",
+      "kind": "workspace-unchanged"
+    }
+  ]
+}

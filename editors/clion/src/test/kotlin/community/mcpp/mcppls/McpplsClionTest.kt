@@ -30,6 +30,8 @@ import com.intellij.testFramework.fixtures.IdeaTestFixtureFactory
 import com.intellij.testFramework.fixtures.impl.CodeInsightTestFixtureImpl
 import com.intellij.testFramework.fixtures.impl.TempDirTestFixtureImpl
 import com.jetbrains.cidr.project.workspace.CidrWorkspaceManager
+import java.awt.event.InputEvent
+import java.awt.event.MouseEvent
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
@@ -49,7 +51,7 @@ import org.eclipse.lsp4j.jsonrpc.messages.Either
 // module, a wrong import gets mcppls's diagnostic, `import ` completes a module name from mcppls, and
 // closing the project ends the process. The one-engine rule (McpplsServerSupportProvider, OneEngine):
 // a CMake project is CLion's and gets no server; with the setting on it gets mcppls too and the one
-// question; "mcppls only" lowers a file's highlighting level to Syntax and keeps mcppls's diagnostics,
+// question; "mcppls only" preserves Nova inspections and keeps mcppls's diagnostics,
 // and restoring puts back what was there. What CLion's own engine answers for the same file is
 // printed, not asserted: headless CLion's engine does not answer (design 2026-10-29 §1.4).
 class McpplsClionTest : UsefulTestCase() {
@@ -76,11 +78,11 @@ class McpplsClionTest : UsefulTestCase() {
         }
     }
 
-    private fun open(kind: String) {
+    private fun open(kind: String, subdirectory: String = "") {
         // The fixture builder makes the project in a directory named after it, inside the one it is given.
         val parent = Files.createTempDirectory("mcppls-clion")
         projectDir = parent.resolve(kind)
-        File(System.getProperty("mcppls.fixtures"), kind).copyRecursively(projectDir.toFile())
+        File(System.getProperty("mcppls.fixtures"), kind).copyRecursively(projectDir.resolve(subdirectory).toFile())
         val builder = IdeaTestFixtureFactory.getFixtureFactory().createFixtureBuilder(kind, parent, true)
         builder.addModule(EmptyModuleFixtureBuilder::class.java).addContentRoot(projectDir.toString())
         fixture = IdeaTestFixtureFactory.getFixtureFactory()
@@ -109,8 +111,12 @@ class McpplsClionTest : UsefulTestCase() {
     // payload's server is its image, which the platform's runner runs (`okrun mcppls.okb serve`).
     private fun serverProcess(): ProcessHandle? = ProcessHandle.current().descendants()
         .filter { process ->
-            val arguments = process.info().arguments().orElse(emptyArray())
-            "serve" in arguments && (process.info().command().orElse("").endsWith("mcppls") || arguments.any { it.endsWith("mcppls.okb") })
+            val info = process.info()
+            val arguments = info.arguments().orElse(emptyArray())
+            val command = java.io.File(info.command().orElse("")).name
+            // Windows can report the executable but no arguments for a native server.
+            if (command.equals("mcppls.exe", ignoreCase = true)) arguments.isEmpty() || "serve" in arguments
+            else "serve" in arguments && (command == "mcppls" || arguments.any { it.endsWith("mcppls.okb") })
         }
         .findFirst().orElse(null)
 
@@ -285,6 +291,26 @@ class McpplsClionTest : UsefulTestCase() {
         }
     }
 
+    fun testOpeningTheRepositoryFindsThePackageThatProvidesTheModule() {
+        open("mcpp", "apps/greeting")
+        fixture.openFileInEditor(file("apps/greeting/src/scratch.cpp"))
+        waitFor("a running mcppls", 60) { running() }
+        val descriptor = servers().single().descriptor
+        assertEquals(listOf(file("apps/greeting")), descriptor.roots.toList())
+        Files.writeString(projectDir.resolve("outside.cpp"), "")
+        assertFalse("the package does not answer for the rest of the repository", descriptor.isSupportedFile(file("outside.cpp")))
+        waitFor("completion from the nested package", 120) { "hello.greet" in mcpplsCompletions() }
+    }
+
+    fun testTheWorkspaceKeepsItsMembersWhenOpenedDirectlyOrFromAbove() {
+        open("mcpp", "tools/apps/greeting")
+        Files.writeString(projectDir.resolve("tools/mcpp.toml"), "[workspace]\nmembers = [\"apps/*\"]\n")
+        val workspace = file("tools/mcpp.toml").parent
+        val member = file("tools/apps/greeting/src/scratch.cpp")
+        assertEquals(setOf(workspace), serverRoots(setOf(file("")), member))
+        assertEquals(setOf(workspace), serverRoots(setOf(workspace), member))
+    }
+
     fun testMcppProjectIsMcpplss() {
         open("mcpp")
         fixture.openFileInEditor(file("src/broken.cpp"))
@@ -394,23 +420,98 @@ class McpplsClionTest : UsefulTestCase() {
         assertTrue("one notice per project at most: $notices", notices.size <= 1)
     }
 
-    // "mcppls only": the files mcppls answers go to Syntax, mcppls's diagnostics stay, and restoring puts back what
-    // was there -- but not where the user set the level since.
-    fun testMcpplsOnlyLowersTheLevelAndRestoringPutsItBack() {
+    fun testModuleDefinitionFromAnImportAndTwoOverloads() {
+        // Mouse dispatch installs the application's hover listener. Initialize it
+        // before the project fixture takes its snapshot of editor listeners.
+        com.intellij.openapi.editor.EditorMouseHoverPopupManager.getInstance()
+        open("mcpp")
+        val source = projectDir.resolve("src")
+        Files.writeString(source.resolve("math.cppm"), "export module hello.math;\nexport int twice(int i);\nexport int twice();\n")
+        Files.writeString(source.resolve("math.cpp"), "module hello.math;\nint twice() { return 0; }\nint twice(int i) { return i * 2; }\n")
+        val main = file("src/main.cpp")
+        fixture.openFileInEditor(main)
+        waitFor("a running mcppls", 60) { running() }
+        val editor = fixture.editor
+        val pos = editor.document.text.indexOf("greet;")
+        assertTrue(pos > 0)
+        editor.caretModel.moveToOffset(pos)
+        assertTrue(DefinitionIntention().isAvailable(project, editor, fixture.file))
+        val action = com.intellij.openapi.actionSystem.ex.ActionUtil.getActions(editor.contentComponent).single { it is DefinitionAction }
+        val shortcuts = com.intellij.openapi.keymap.KeymapUtil
+            .getActiveKeymapShortcuts(com.intellij.openapi.actionSystem.IdeActions.ACTION_GOTO_DECLARATION).shortcuts
+        assertEquals(shortcuts.filter { it.isKeyboard }, action.shortcutSet.shortcuts.toList())
+        println("MCPPLS-DEFINITION shortcuts=" + shortcuts.toList())
+        fun checkTarget(index: Int, filename: String, line: Int) {
+            val current = fixture.editor
+            fun resolve() = com.intellij.openapi.application.ReadAction.nonBlocking<Destination?> { definitionAt(current, index) }
+                .submit(com.intellij.util.concurrency.AppExecutorUtil.getAppExecutorService())
+            var pending = resolve()
+            waitFor("definition in $filename at line $line", 60) {
+                if (!pending.isDone) return@waitFor false
+                val hit = pending.get()
+                if (hit == null) {
+                    pending = resolve()
+                    return@waitFor false
+                }
+                assertEquals(filename, hit.file.name)
+                assertEquals(line, FileDocumentManager.getInstance().getDocument(hit.file)?.getLineNumber(hit.offset))
+                true
+            }
+        }
+        checkTarget(pos, "greet.cppm", 0)
+        fixture.openFileInEditor(file("src/math.cppm"))
+        val text = fixture.editor.document.text
+        checkTarget(text.indexOf("twice("), "math.cpp", 2)
+        checkTarget(text.lastIndexOf("twice("), "math.cpp", 1)
+        checkDefinitionClick(text.lastIndexOf("twice("))
+        assertNull(definitionColumn("// import hello.math;", 13, false))
+        assertNull(definitionColumn("int twice();", 6, false))
+        assertEquals(14, definitionColumn("export import hello.math;", 22, true))
+    }
+
+    // Dispatch through the installed editor binding. A press must leave the caret and editor
+    // in place until the release, or CLion can run Go to Declaration in the destination.
+    private fun checkDefinitionClick(offset: Int) {
+        val editor = fixture.editor
+        val manager = com.intellij.openapi.fileEditor.FileEditorManager.getInstance(project)
+        val shortcut = com.intellij.openapi.keymap.KeymapUtil
+            .getActiveKeymapShortcuts(com.intellij.openapi.actionSystem.IdeActions.ACTION_GOTO_DECLARATION)
+            .shortcuts.filterIsInstance<com.intellij.openapi.actionSystem.MouseShortcut>().first { it.button == MouseEvent.BUTTON1 }
+        fun send(id: Int) {
+            val xy = editor.offsetToXY(offset)
+            val modifiers = shortcut.modifiers or (if (id == MouseEvent.MOUSE_PRESSED) InputEvent.BUTTON1_DOWN_MASK else 0)
+            val click = MouseEvent(editor.contentComponent, id, System.currentTimeMillis(), modifiers,
+                xy.x + 1, xy.y + 1, xy.x + 1, xy.y + 1, 1, false, shortcut.button)
+            editor.contentComponent.dispatchEvent(click)
+            assertTrue("the editor handled the module click", click.isConsumed)
+        }
+        editor.caretModel.moveToOffset(0)
+        send(MouseEvent.MOUSE_PRESSED)
+        assertEquals(0, editor.caretModel.offset)
+        assertEquals("math.cppm", manager.selectedFiles.single().name)
+        send(MouseEvent.MOUSE_RELEASED)
+        waitFor("one click opens the selected overload", 15) {
+            manager.selectedFiles.singleOrNull()?.name == "math.cpp" && manager.selectedTextEditor?.caretModel?.logicalPosition?.line == 1
+        }
+    }
+
+    fun testMcpplsOnlyPreservesNovaInspectionsAndRestoresClassic() {
         open("mcpp")
         val levels = HighlightingSettingsPerFile.getInstance(project)
         fun level(relative: String) = levels.getHighlightingSettingForRoot(checkNotNull(PsiManager.getInstance(project).findFile(file(relative))))
         val before = level("src/broken.cpp")
+        val nova = checkNotNull(PsiManager.getInstance(project).findFile(file("src/broken.cpp"))).language.id == "C++"
 
         OneEngine.choose(project, Engines.MCPPLS_ONLY)
         fixture.openFileInEditor(file("src/broken.cpp"))
         waitFor("a running mcppls", 60) { running() }
-        waitFor("broken.cpp at Syntax", 30) { level("src/broken.cpp") == FileHighlightingSetting.SKIP_INSPECTION }
-        assertEquals(before.name, McpplsProjectSettings.of(project).lowered[file("src/broken.cpp").url])
-        waitFor("mcppls's diagnostic at Syntax", 120) { highlights().any { it.description?.contains("missing.module") == true } }
+        val expected = if (nova) before else FileHighlightingSetting.SKIP_INSPECTION
+        waitFor("the level appropriate to this engine", 30) { level("src/broken.cpp") == expected }
+        assertEquals(if (nova) null else before.name, McpplsProjectSettings.of(project).lowered[file("src/broken.cpp").url])
+        waitFor("mcppls's diagnostic", 120) { highlights().any { it.description?.contains("missing.module") == true } }
 
         fixture.openFileInEditor(file("src/scratch.cpp"))
-        waitFor("scratch.cpp at Syntax", 30) { level("src/scratch.cpp") == FileHighlightingSetting.SKIP_INSPECTION }
+        waitFor("scratch.cpp at the same level", 30) { level("src/scratch.cpp") == expected }
         // The user sets scratch.cpp to None themselves.
         levels.setHighlightingSettingForRoot(checkNotNull(PsiManager.getInstance(project).findFile(file("src/scratch.cpp"))), FileHighlightingSetting.SKIP_HIGHLIGHTING)
 
@@ -418,6 +519,21 @@ class McpplsClionTest : UsefulTestCase() {
         waitFor("broken.cpp back to its level", 30) { level("src/broken.cpp") == before }
         waitFor("nothing left to restore", 30) { McpplsProjectSettings.of(project).lowered.isEmpty() }
         assertEquals("the user's level stays", FileHighlightingSetting.SKIP_HIGHLIGHTING, level("src/scratch.cpp"))
+    }
+
+    fun testExplicitRestoreReclaimsOnlyRecordedNovaExclusions() {
+        open("mcpp")
+        val levels = HighlightingSettingsPerFile.getInstance(project)
+        val remembered = checkNotNull(PsiManager.getInstance(project).findFile(file("src/broken.cpp")))
+        val untouched = checkNotNull(PsiManager.getInstance(project).findFile(file("src/scratch.cpp")))
+        if (remembered.language.id != "C++") return
+        val settings = McpplsProjectSettings.of(project)
+        settings.engines = Engines.MCPPLS_ONLY
+        settings.lowered[remembered.virtualFile.url] = FileHighlightingSetting.FORCE_HIGHLIGHTING.name
+        for (psi in listOf(remembered, untouched)) levels.setHighlightingSettingForRoot(psi, FileHighlightingSetting.SKIP_HIGHLIGHTING)
+        OneEngine.choose(project, Engines.BOTH)
+        waitFor("the recorded file restored", 30) { levels.shouldInspect(remembered) && settings.lowered.isEmpty() }
+        assertEquals(FileHighlightingSetting.SKIP_HIGHLIGHTING, levels.getHighlightingSettingForRoot(untouched))
     }
 
     // "Always use mcppls only" is the application's answer: a project with none of its own follows it unasked.
